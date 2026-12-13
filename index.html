@@ -207,5 +207,66 @@ button.disabled=false;
 document.getElementById("search").addEventListener("input",render);
 loadGroups();
 </script>
+  
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<script>
+const cpAuth = supabase.createClient(
+  "https://gohxzpekrunwgzakyyvp.supabase.co",
+  "sb_publishable_qeMkHdkFgn6QxJrzk-di3g_ik6wC14f"
+);
+
+const account = document.createElement("section");
+account.className = "wish";
+account.innerHTML = `
+<h2>Mein CROWDPRICE-Konto</h2>
+<p id="authStatus" role="status"></p>
+<div id="authFields">
+<input id="authEmail" type="email" placeholder="Deine E-Mail-Adresse">
+<input id="authPassword" type="password" placeholder="Dein Passwort">
+<button onclick="cpLogin()">Anmelden</button>
+<button class="secondary" onclick="cpRegister()">Registrieren</button>
+</div>
+<button id="logoutButton" hidden onclick="cpLogout()">Abmelden</button>
+`;
+
+document.querySelector("main").prepend(account);
+
+async function cpRegister(){
+  const email = document.getElementById("authEmail").value.trim();
+  const password = document.getElementById("authPassword").value;
+  const {data,error} = await cpAuth.auth.signUp({email,password});
+  document.getElementById("authStatus").textContent =
+    error ? error.message : data.session ? "Registrierung erfolgreich!" : "Bitte bestätige deine E-Mail-Adresse.";
+}
+
+async function cpLogin(){
+  const email = document.getElementById("authEmail").value.trim();
+  const password = document.getElementById("authPassword").value;
+  const {error} = await cpAuth.auth.signInWithPassword({email,password});
+  document.getElementById("authStatus").textContent =
+    error ? error.message : "Erfolgreich angemeldet!";
+}
+
+async function cpLogout(){
+  const {error} = await cpAuth.auth.signOut();
+  document.getElementById("authStatus").textContent =
+    error ? error.message : "Abgemeldet.";
+}
+
+cpAuth.auth.onAuthStateChange((event,session)=>{
+  document.getElementById("authFields").hidden = !!session;
+  document.getElementById("logoutButton").hidden = !session;
+  if(session){
+    document.getElementById("authStatus").textContent =
+      "Du bist angemeldet als " + session.user.email;
+    document.getElementById("authPassword").value = "";
+  }
+});
+</script>
+
+</body>
+</html>
+
 </body>
 </html>
