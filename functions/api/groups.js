@@ -1,3 +1,4 @@
+
 export async function onRequestGet(context) {
   try {
     const { results } = await context.env.DB
@@ -22,9 +23,14 @@ export async function onRequestPost(context) {
     const price = Number(data.price);
     const target = Number(data.target ?? 100);
 
-    if (!product || product.length > 200 ||
-        !Number.isFinite(price) || price <= 0 ||
-        !Number.isInteger(target) || target < 1) {
+    if (
+      !product ||
+      product.length > 200 ||
+      !Number.isFinite(price) ||
+      price <= 0 ||
+      !Number.isInteger(target) ||
+      target < 1
+    ) {
       return Response.json(
         { error: "Ungültige Produktdaten" },
         { status: 400 }
@@ -33,9 +39,14 @@ export async function onRequestPost(context) {
 
     const result = await context.env.DB
       .prepare(
-        "INSERT INTO groups (product, price, participants, target, created_at) VALUES (?, ?, ?, ?, ?)"
+        "INSERT INTO groups (product, price, participants, target, created_at) VALUES (?, ?, 1, ?, ?)"
       )
-      .bind(product, price, 1, target, new Date().toISOString())
+      .bind(
+        product,
+        price,
+        target,
+        new Date().toISOString()
+      )
       .run();
 
     return Response.json(
@@ -80,55 +91,9 @@ export async function onRequestPatch(context) {
       success: true,
       group
     });
-
   } catch (error) {
     return Response.json(
       { error: "Beitritt fehlgeschlagen" },
-      { status: 500 }
-    );
-  }
-}
-    return Response.json(results);
-  } catch (error) {
-    return Response.json(
-      { error: "Datenbankfehler" },
-      { status: 500 }
-    );
-  }
-}
-
-export async function onRequestPost(context) {
-  try {
-    const data = await context.request.json();
-
-    const product = typeof data.product === "string"
-      ? data.product.trim() : "";
-    const price = Number(data.price);
-    const target = Number(data.target ?? 100);
-
-    if (!product || product.length > 200 ||
-        !Number.isFinite(price) || price <= 0 ||
-        !Number.isInteger(target) || target < 1) {
-      return Response.json(
-        { error: "Ungültige Produktdaten" },
-        { status: 400 }
-      );
-    }
-
-    const result = await context.env.DB
-      .prepare(
-        "INSERT INTO groups (product, price, participants, target, created_at) VALUES (?, ?, ?, ?, ?)"
-      )
-      .bind(product, price, 1, target, new Date().toISOString())
-      .run();
-
-    return Response.json(
-      { success: true, id: result.meta.last_row_id },
-      { status: 201 }
-    );
-  } catch (error) {
-    return Response.json(
-      { error: "Speichern fehlgeschlagen" },
       { status: 500 }
     );
   }
