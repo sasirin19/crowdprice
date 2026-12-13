@@ -264,9 +264,17 @@ cpAuth.auth.onAuthStateChange((event,session)=>{
   }
 });
 </script>
-
-</body>
-</html>
-
+<script>
+async function cpApiHeaders(){
+  const {data,error} = await cpAuth.auth.getSession();
+  if(error || !data.session){
+    throw new Error("Bitte zuerst anmelden.");
+  }
+  return {
+    "Content-Type":"application/json",
+    "Authorization":"Bearer " + data.session.access_token
+  };
+}
+</script>
 </body>
 </html>
