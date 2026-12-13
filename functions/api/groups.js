@@ -123,3 +123,46 @@ export async function onRequestPatch({ request, env }) {
     group: results[1].results[0]
   });
 }
+
+export async function onRequestDelete({ request, env }) {
+  const user = await getUser(request);
+
+  if (!user) {
+    return json({
+      error: "Bitte zuerst anmelden."
+    }, 401);
+  }
+
+  const { id } = await request.json();
+
+  if (!Number.isSafeInteger(Number(id)) || Number(id) < 1) {
+    return json({
+      error: "Ungültige Gruppe."
+    }, 400);
+  }
+
+  const results = await env.DB.batch([
+    env.DB.prepare(`
+      DELETE FROM group_members
+      WHERE group_id = ? AND user_id = ?
+    `).bind(id, user.id),
+
+    env.DB.prepare(`
+      UPDATE groups
+      SET participants = MAX(0, participants - 1)
+      WHERE id = ? AND changes() = 1
+      RETURNING *
+    `).bind(id)
+  ]);
+
+  if (!results[0].meta.changes) {
+    return json({
+      error: "Du bist nicht in dieser Kaufgruppe."
+    }, 409);
+  }
+
+  return json({
+    success: true,
+    group: results[1].results[0]
+  });
+}
