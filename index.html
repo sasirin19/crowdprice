@@ -17,6 +17,7 @@ input{width:100%;padding:15px;border:1px solid #ddd;border-radius:12px;font-size
 .search{margin:20px 0}
 .tabs{display:flex;gap:8px;margin-bottom:20px}
 button{border:0;border-radius:12px;padding:13px;background:#15803d;color:white;font-size:14px;font-weight:bold;cursor:pointer;width:100%;margin-top:8px}
+button:disabled{opacity:.55}
 .secondary{background:#e8f4ec;color:#15803d}
 .products{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .product{background:white;border-radius:20px;padding:14px;box-shadow:0 4px 16px #00000008;overflow-wrap:anywhere}
@@ -25,9 +26,10 @@ button{border:0;border-radius:12px;padding:13px;background:#15803d;color:white;f
 small{color:#64748b}
 .progress{background:#e5e7eb;border-radius:10px;height:8px;margin:12px 0;overflow:hidden}
 .bar{background:#16a34a;height:100%}
-.notice{font-size:12px;color:#64748b;line-height:1.5}
+.notice{font-size:13px;color:#64748b;line-height:1.5}
 .wish{background:white;border-radius:20px;padding:20px;margin-top:24px}
 footer{text-align:center;padding:30px;color:#64748b;font-size:12px}
+#status{font-size:14px;line-height:1.5}
 </style>
 </head>
 <body>
@@ -45,75 +47,118 @@ footer{text-align:center;padding:30px;color:#64748b;font-size:12px}
 <button class="secondary" onclick="filter(true)">Meine Kaufgruppen</button>
 </div>
 <h2 id="heading">Aktuelle Kaufgruppen</h2>
-<p class="notice">Demo: Wunschpreise und Teilnehmerziele sind Beispiele. Deine Angaben werden nur in diesem Browser gespeichert. Keine echten Händlerangebote.</p>
+<p class="notice">Öffentliche Testversion. Wunschpreise sind keine Händlerangebote. Bitte keine persönlichen Daten eingeben. Die gemeinsame Beitrittsfunktion folgt noch.</p>
+<p id="status" role="status">Kaufgruppen werden geladen...</p>
 <div class="products" id="products"></div>
+<button class="secondary" onclick="loadGroups()">Aktualisieren</button>
 <section class="wish" id="wish">
 <h2>Dein Produktwunsch</h2>
 <form id="wishForm">
 <input id="name" placeholder="Produktname" maxlength="80" required>
 <input id="price" type="number" min="1" step="0.01" placeholder="Wunschpreis in Euro" required>
-<button type="submit">Kaufgruppe erstellen</button>
+<button id="submitButton" type="submit">Kaufgruppe erstellen</button>
 </form>
+<p id="formStatus" role="status"></p>
 </section>
 </main>
-<footer>CROWDPRICE © 2026 · Version 2.0 · Demo</footer>
+<footer>CROWDPRICE © 2026 · Version 3.0 · Beta</footer>
 <script>
-const base=[
-{id:1,name:"PlayStation 5",icon:"🎮",price:350,goal:100},
-{id:2,name:"iPhone",icon:"📱",price:800,goal:100},
-{id:3,name:"AirPods",icon:"🎧",price:150,goal:50},
-{id:4,name:"Smart TV",icon:"📺",price:399,goal:50}
-];
-let custom=JSON.parse(localStorage.getItem("cpCustom")||"[]");
-let joined=JSON.parse(localStorage.getItem("crowdprice")||"[]");
+let groups=[];
 let mine=false;
+let created=[];
+try{
+created=JSON.parse(localStorage.getItem("cpOnlineCreated")||"[]");
+if(!Array.isArray(created))created=[];
+}catch(e){created=[];}
+
 function safe(s){
 return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
+
 function render(){
 const q=document.getElementById("search").value.toLowerCase();
-const items=[...base,...custom].filter(p=>p.name.toLowerCase().includes(q)&&(!mine||joined.includes(p.id)));
+const items=groups.filter(p=>String(p.product).toLowerCase().includes(q)&&(!mine||created.includes(Number(p.id))));
 document.getElementById("products").innerHTML=items.map(p=>{
-const active=joined.includes(p.id);
-const count=active?1:0;
-return '<article class="product"><div class="picture">'+p.icon+'</div><h3>'+safe(p.name)+'</h3><small>Wunschpreis</small><div class="price">'+Number(p.price).toLocaleString("de-DE")+' €</div><div class="progress"><div class="bar" style="width:'+count/p.goal*100+'%"></div></div><small>'+count+' / '+p.goal+' · Demo</small><button onclick="join('+p.id+')">'+(active?"Gruppe verlassen":"Jetzt mitmachen")+'</button><button class="secondary" onclick="share('+p.id+')">Teilen ↗</button></article>';
+const id=Number(p.id);
+const count=Number(p.participants)||0;
+const goal=Number(p.target)||100;
+const percent=Math.max(0,Math.min(100,count/goal*100));
+return '<article class="product"><div class="picture">🛍️</div><h3>'+safe(p.product)+'</h3><small>Wunschpreis</small><div class="price">'+Number(p.price).toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2})+' €</div><div class="progress"><div class="bar" style="width:'+percent+'%"></div></div><small>'+count+' / '+goal+' Teilnehmer</small><button disabled>Beitreten · bald</button><button class="secondary" onclick="share('+id+')">Teilen ↗</button></article>';
 }).join("")||"<p>Keine Kaufgruppen gefunden.</p>";
 }
-function join(id){
-joined=joined.includes(id)?joined.filter(x=>x!==id):[...joined,id];
-localStorage.setItem("crowdprice",JSON.stringify(joined));
+
+async function loadGroups(){
+const status=document.getElementById("status");
+status.textContent="Kaufgruppen werden geladen...";
+try{
+const response=await fetch("/api/groups",{cache:"no-store"});
+if(!response.ok)throw new Error();
+const data=await response.json();
+if(!Array.isArray(data))throw new Error();
+groups=data;
+status.textContent="Online-Datenbank verbunden";
 render();
+}catch(e){
+status.textContent="Kaufgruppen konnten nicht geladen werden. Bitte erneut versuchen.";
 }
+}
+
 function filter(value){
 mine=value;
-document.getElementById("heading").textContent=mine?"Meine Kaufgruppen":"Aktuelle Kaufgruppen";
+document.getElementById("heading").textContent=mine?"Meine erstellten Kaufgruppen":"Aktuelle Kaufgruppen";
 render();
 }
+
 async function share(id){
-const p=[...base,...custom].find(x=>x.id===id);
-const text="Gemeinsam günstiger kaufen: "+p.name+" auf CROWDPRICE!";
+const p=groups.find(x=>Number(x.id)===id);
+if(!p)return;
+const text="Gemeinsam günstiger kaufen: "+p.product+" auf CROWDPRICE!";
 try{
-if(navigator.share){await navigator.share({title:"CROWDPRICE",text,url:location.origin});}
-else{await navigator.clipboard.writeText(text+" "+location.origin);alert("Link kopiert!");}
+if(navigator.share){
+await navigator.share({title:"CROWDPRICE",text,url:location.origin});
+}else{
+await navigator.clipboard.writeText(text+" "+location.origin);
+alert("Link kopiert!");
+}
 }catch(e){}
 }
-document.getElementById("wishForm").addEventListener("submit",e=>{
+
+document.getElementById("wishForm").addEventListener("submit",async e=>{
 e.preventDefault();
-const name=document.getElementById("name").value.trim();
+const product=document.getElementById("name").value.trim();
 const price=Number(document.getElementById("price").value);
-if(!name||!Number.isFinite(price)||price<=0)return;
-const id=Date.now();
-custom.push({id,name,price,icon:"🛍️",goal:50});
-joined.push(id);
-localStorage.setItem("cpCustom",JSON.stringify(custom));
-localStorage.setItem("crowdprice",JSON.stringify(joined));
+if(!product||!Number.isFinite(price)||price<1)return;
+const button=document.getElementById("submitButton");
+const status=document.getElementById("formStatus");
+button.disabled=true;
+status.textContent="Wird online gespeichert...";
+try{
+const response=await fetch("/api/groups",{
+method:"POST",
+headers:{"Content-Type":"application/json"},
+body:JSON.stringify({product,price,target:50})
+});
+const result=await response.json();
+if(!response.ok||!result.success)throw new Error();
+created.push(Number(result.id));
+try{
+localStorage.setItem("cpOnlineCreated",JSON.stringify(created));
+}catch(e){}
 e.target.reset();
 document.getElementById("search").value="";
 filter(false);
+await loadGroups();
+status.textContent="Kaufgruppe erfolgreich online gespeichert!";
 window.scrollTo({top:0,behavior:"smooth"});
+}catch(e){
+status.textContent="Speicherung konnte nicht bestätigt werden. Bitte zuerst die Kaufgruppen aktualisieren.";
+}finally{
+button.disabled=false;
+}
 });
+
 document.getElementById("search").addEventListener("input",render);
-render();
+loadGroups();
 </script>
 </body>
 </html>
