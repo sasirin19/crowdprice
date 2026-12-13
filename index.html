@@ -351,5 +351,66 @@ setTimeout(()=>loadGroups(),0);
 
 document.getElementById("search").addEventListener("input",render);
 </script>
+  
+<script>
+const originalRender = render;
+
+render = function(){
+  originalRender();
+
+  document.querySelectorAll(".product").forEach(card=>{
+    const button = card.querySelector("button");
+
+    if(!button || button.textContent.trim() !== "Du bist dabei ✓"){
+      return;
+    }
+
+    const match = button.getAttribute("onclick").match(/\d+/);
+    if(!match)return;
+
+    const id = Number(match[0]);
+    const leave = document.createElement("button");
+
+    leave.textContent = "Teilnahme verlassen";
+    leave.className = "secondary";
+    leave.style.color = "#b91c1c";
+    leave.disabled = pending.has(id);
+    leave.onclick = ()=>leaveGroup(id);
+
+    button.after(leave);
+  });
+};
+
+async function leaveGroup(id){
+  if(!currentSession || pending.has(id))return;
+
+  if(!confirm("Möchtest du diese Kaufgruppe verlassen?"))return;
+
+  const version = accountVersion;
+  pending.add(id);
+  render();
+
+  try{
+    await api("DELETE",{id});
+
+    if(version !== accountVersion)return;
+
+    await loadGroups();
+    alert("Du hast die Kaufgruppe verlassen.");
+  }catch(e){
+    if(version === accountVersion){
+      alert(e.message);
+    }
+  }finally{
+    if(version === accountVersion){
+      pending.delete(id);
+      render();
+    }
+  }
+}
+
+render();
+</script>
+
 </body>
 </html>
