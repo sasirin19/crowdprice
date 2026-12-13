@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CROWDPRICE</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f7f6;color:#17251d;font-family:Arial,sans-serif}
+header{padding:22px;background:white;font-size:26px;font-weight:900}
+header span{color:#16a34a}
+main{max-width:800px;margin:auto;padding:16px}
+.hero{background:#123d29;color:white;padding:28px;border-radius:22px}
+.hero h1{font-size:32px;margin:10px 0}
+.hero p{color:#c6e8d2;line-height:1.5}
+small{color:#64748b}
+.search{width:100%;padding:16px;margin:20px 0;border:1px solid #ddd;border-radius:12px;font-size:16px}
+.products{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.product{background:white;border-radius:18px;padding:14px;box-shadow:0 3px 15px #00000008}
+.picture{background:#edf4ef;border-radius:12px;text-align:center;padding:25px 0;font-size:55px}
+h3{font-size:17px}
+.price{color:#15803d;font-size:27px;font-weight:bold;margin:8px 0}
+button{border:0;border-radius:10px;background:#15803d;color:white;padding:13px;width:100%;font-size:15px;font-weight:bold;margin-top:12px}
+button.joined{background:#475569}
+.share{background:#e8f4ec;color:#15803d}
+.notice{font-size:12px;color:#64748b;line-height:1.5}
+footer{text-align:center;padding:25px;color:#64748b;font-size:13px}
+</style>
+</head>
+<body>
+<header>CROWD<span>PRICE</span></header>
+<main>
+<section class="hero">
+<small style="color:#a7e8ba">DIE KRAFT DER GEMEINSCHAFT</small>
+<h1>Gemeinsam kaufen.<br>Weniger bezahlen.</h1>
+<p>Schließe dich einer Kaufgruppe an und entdecke gemeinsam bessere Preise.</p>
+</section>
+<input class="search" id="search" placeholder="Was möchtest du günstiger kaufen?">
+<h2>Entdecke Kaufgruppen</h2>
+<p class="notice">Demo-Version: Alle Preise sind Beispiele und keine echten Händlerangebote.</p>
+<div class="products" id="products"></div>
+</main>
+<footer>CROWDPRICE © 2026 · Prototyp</footer>
+<script>
+const products=[
+{id:1,name:"PlayStation 5",icon:"🎮",price:350},
+{id:2,name:"iPhone",icon:"📱",price:800},
+{id:3,name:"AirPods",icon:"🎧",price:150},
+{id:4,name:"Smart TV",icon:"📺",price:399}
+];
+let joined=JSON.parse(localStorage.getItem("crowdprice")||"[]");
+function render(){
+const query=document.getElementById("search").value.toLowerCase();
+document.getElementById("products").innerHTML=products.filter(p=>p.name.toLowerCase().includes(query)).map(p=>'<article class="product"><div class="picture">'+p.icon+'</div><h3>'+p.name+'</h3><small>Wunschpreis</small><div class="price">'+p.price+' €</div><small>'+(joined.includes(p.id)?"Du bist dabei!":"Unverbindlich mitmachen")+'</small><button class="'+(joined.includes(p.id)?"joined":"")+'" onclick="join('+p.id+')">'+(joined.includes(p.id)?"Verlassen":"Beitreten")+'</button><button class="share" onclick="share('+p.id+')">Teilen ↗</button></article>').join("");
+}
+function join(id){
+joined=joined.includes(id)?joined.filter(x=>x!==id):[...joined,id];
+localStorage.setItem("crowdprice",JSON.stringify(joined));
+render();
+}
+async function share(id){
+const p=products.find(x=>x.id===id);
+const text="Entdecke "+p.name+" auf CROWDPRICE!";
+try{
+if(navigator.share){
+await navigator.share({title:"CROWDPRICE",text:text,url:location.href});
+}else{
+await navigator.clipboard.writeText(text+" "+location.href);
+alert("Link kopiert!");
+}
+}catch(e){}
+}
+document.getElementById("search").addEventListener("input",render);
+render();
+</script>
+</body>
+</html>
