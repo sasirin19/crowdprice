@@ -6,70 +6,112 @@
 <title>CROWDPRICE</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#f5f7f6;color:#17251d;font-family:Arial,sans-serif}
-header{padding:22px;background:white;font-size:26px;font-weight:900}
+body{margin:0;background:#f4f7f5;color:#17251d;font-family:Arial,sans-serif}
+header{background:white;padding:22px;font-size:26px;font-weight:900}
 header span{color:#16a34a}
-main{max-width:800px;margin:auto;padding:16px}
-.hero{background:#123d29;color:white;padding:28px;border-radius:22px}
-.hero h1{font-size:32px;margin:10px 0}
-.hero p{color:#c6e8d2;line-height:1.5}
-small{color:#64748b}
-.search{width:100%;padding:16px;margin:20px 0;border:1px solid #ddd;border-radius:12px;font-size:16px}
+main{max-width:900px;margin:auto;padding:16px}
+.hero{background:#123d29;color:white;padding:28px;border-radius:24px}
+.hero h1{font-size:32px;margin:12px 0}
+.hero p{color:#c6e8d2;line-height:1.6}
+input{width:100%;padding:15px;border:1px solid #ddd;border-radius:12px;font-size:16px;margin:8px 0}
+.search{margin:20px 0}
+.tabs{display:flex;gap:8px;margin-bottom:20px}
+button{border:0;border-radius:12px;padding:13px;background:#15803d;color:white;font-size:14px;font-weight:bold;cursor:pointer;width:100%;margin-top:8px}
+.secondary{background:#e8f4ec;color:#15803d}
 .products{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.product{background:white;border-radius:18px;padding:14px;box-shadow:0 3px 15px #00000008}
-.picture{background:#edf4ef;border-radius:12px;text-align:center;padding:25px 0;font-size:55px}
-h3{font-size:17px}
-.price{color:#15803d;font-size:27px;font-weight:bold;margin:8px 0}
-button{border:0;border-radius:10px;background:#15803d;color:white;padding:13px;width:100%;font-size:15px;font-weight:bold;margin-top:12px}
-button.joined{background:#475569}
-.share{background:#e8f4ec;color:#15803d}
+.product{background:white;border-radius:20px;padding:14px;box-shadow:0 4px 16px #00000008;overflow-wrap:anywhere}
+.picture{background:#edf4ef;border-radius:14px;text-align:center;padding:25px 0;font-size:48px}
+.price{font-size:27px;font-weight:bold;color:#15803d;margin:8px 0}
+small{color:#64748b}
+.progress{background:#e5e7eb;border-radius:10px;height:8px;margin:12px 0;overflow:hidden}
+.bar{background:#16a34a;height:100%}
 .notice{font-size:12px;color:#64748b;line-height:1.5}
-footer{text-align:center;padding:25px;color:#64748b;font-size:13px}
+.wish{background:white;border-radius:20px;padding:20px;margin-top:24px}
+footer{text-align:center;padding:30px;color:#64748b;font-size:12px}
 </style>
 </head>
 <body>
 <header>CROWD<span>PRICE</span></header>
 <main>
 <section class="hero">
-<small style="color:#a7e8ba">DIE KRAFT DER GEMEINSCHAFT</small>
+<small style="color:#a7e8ba">ZUSAMMEN SIND WIR STÄRKER</small>
 <h1>Gemeinsam kaufen.<br>Weniger bezahlen.</h1>
-<p>Schließe dich einer Kaufgruppe an und entdecke gemeinsam bessere Preise.</p>
+<p>Finde Menschen mit demselben Kaufwunsch und bündelt eure Nachfrage.</p>
+<button onclick="document.getElementById('wish').scrollIntoView({behavior:'smooth'})">+ Produkt wünschen</button>
 </section>
 <input class="search" id="search" placeholder="Was möchtest du günstiger kaufen?">
-<h2>Entdecke Kaufgruppen</h2>
-<p class="notice">Demo-Version: Alle Preise sind Beispiele und keine echten Händlerangebote.</p>
+<div class="tabs">
+<button onclick="filter(false)">Entdecken</button>
+<button class="secondary" onclick="filter(true)">Meine Kaufgruppen</button>
+</div>
+<h2 id="heading">Aktuelle Kaufgruppen</h2>
+<p class="notice">Demo: Wunschpreise und Teilnehmerziele sind Beispiele. Deine Angaben werden nur in diesem Browser gespeichert. Keine echten Händlerangebote.</p>
 <div class="products" id="products"></div>
+<section class="wish" id="wish">
+<h2>Dein Produktwunsch</h2>
+<form id="wishForm">
+<input id="name" placeholder="Produktname" maxlength="80" required>
+<input id="price" type="number" min="1" step="0.01" placeholder="Wunschpreis in Euro" required>
+<button type="submit">Kaufgruppe erstellen</button>
+</form>
+</section>
 </main>
-<footer>CROWDPRICE © 2026 · Prototyp</footer>
+<footer>CROWDPRICE © 2026 · Version 2.0 · Demo</footer>
 <script>
-const products=[
-{id:1,name:"PlayStation 5",icon:"🎮",price:350},
-{id:2,name:"iPhone",icon:"📱",price:800},
-{id:3,name:"AirPods",icon:"🎧",price:150},
-{id:4,name:"Smart TV",icon:"📺",price:399}
+const base=[
+{id:1,name:"PlayStation 5",icon:"🎮",price:350,goal:100},
+{id:2,name:"iPhone",icon:"📱",price:800,goal:100},
+{id:3,name:"AirPods",icon:"🎧",price:150,goal:50},
+{id:4,name:"Smart TV",icon:"📺",price:399,goal:50}
 ];
+let custom=JSON.parse(localStorage.getItem("cpCustom")||"[]");
 let joined=JSON.parse(localStorage.getItem("crowdprice")||"[]");
+let mine=false;
+function safe(s){
+return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
 function render(){
-const query=document.getElementById("search").value.toLowerCase();
-document.getElementById("products").innerHTML=products.filter(p=>p.name.toLowerCase().includes(query)).map(p=>'<article class="product"><div class="picture">'+p.icon+'</div><h3>'+p.name+'</h3><small>Wunschpreis</small><div class="price">'+p.price+' €</div><small>'+(joined.includes(p.id)?"Du bist dabei!":"Unverbindlich mitmachen")+'</small><button class="'+(joined.includes(p.id)?"joined":"")+'" onclick="join('+p.id+')">'+(joined.includes(p.id)?"Verlassen":"Beitreten")+'</button><button class="share" onclick="share('+p.id+')">Teilen ↗</button></article>').join("");
+const q=document.getElementById("search").value.toLowerCase();
+const items=[...base,...custom].filter(p=>p.name.toLowerCase().includes(q)&&(!mine||joined.includes(p.id)));
+document.getElementById("products").innerHTML=items.map(p=>{
+const active=joined.includes(p.id);
+const count=active?1:0;
+return '<article class="product"><div class="picture">'+p.icon+'</div><h3>'+safe(p.name)+'</h3><small>Wunschpreis</small><div class="price">'+Number(p.price).toLocaleString("de-DE")+' €</div><div class="progress"><div class="bar" style="width:'+count/p.goal*100+'%"></div></div><small>'+count+' / '+p.goal+' · Demo</small><button onclick="join('+p.id+')">'+(active?"Gruppe verlassen":"Jetzt mitmachen")+'</button><button class="secondary" onclick="share('+p.id+')">Teilen ↗</button></article>';
+}).join("")||"<p>Keine Kaufgruppen gefunden.</p>";
 }
 function join(id){
 joined=joined.includes(id)?joined.filter(x=>x!==id):[...joined,id];
 localStorage.setItem("crowdprice",JSON.stringify(joined));
 render();
 }
-async function share(id){
-const p=products.find(x=>x.id===id);
-const text="Entdecke "+p.name+" auf CROWDPRICE!";
-try{
-if(navigator.share){
-await navigator.share({title:"CROWDPRICE",text:text,url:location.href});
-}else{
-await navigator.clipboard.writeText(text+" "+location.href);
-alert("Link kopiert!");
+function filter(value){
+mine=value;
+document.getElementById("heading").textContent=mine?"Meine Kaufgruppen":"Aktuelle Kaufgruppen";
+render();
 }
+async function share(id){
+const p=[...base,...custom].find(x=>x.id===id);
+const text="Gemeinsam günstiger kaufen: "+p.name+" auf CROWDPRICE!";
+try{
+if(navigator.share){await navigator.share({title:"CROWDPRICE",text,url:location.origin});}
+else{await navigator.clipboard.writeText(text+" "+location.origin);alert("Link kopiert!");}
 }catch(e){}
 }
+document.getElementById("wishForm").addEventListener("submit",e=>{
+e.preventDefault();
+const name=document.getElementById("name").value.trim();
+const price=Number(document.getElementById("price").value);
+if(!name||!Number.isFinite(price)||price<=0)return;
+const id=Date.now();
+custom.push({id,name,price,icon:"🛍️",goal:50});
+joined.push(id);
+localStorage.setItem("cpCustom",JSON.stringify(custom));
+localStorage.setItem("crowdprice",JSON.stringify(joined));
+e.target.reset();
+document.getElementById("search").value="";
+filter(false);
+window.scrollTo({top:0,behavior:"smooth"});
+});
 document.getElementById("search").addEventListener("input",render);
 render();
 </script>
