@@ -17,7 +17,7 @@ input{width:100%;padding:15px;border:1px solid #ddd;border-radius:12px;font-size
 .search{margin:20px 0}
 .tabs{display:flex;gap:8px;margin-bottom:20px}
 button{border:0;border-radius:12px;padding:13px;background:#15803d;color:white;font-size:14px;font-weight:bold;cursor:pointer;width:100%;margin-top:8px}
-button:disabled{opacity:.55}
+button:disabled{opacity:.55;cursor:default}
 .secondary{background:#e8f4ec;color:#15803d}
 .products{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .product{background:white;border-radius:20px;padding:14px;box-shadow:0 4px 16px #00000008;overflow-wrap:anywhere}
@@ -47,7 +47,7 @@ footer{text-align:center;padding:30px;color:#64748b;font-size:12px}
 <button class="secondary" onclick="filter(true)">Meine Kaufgruppen</button>
 </div>
 <h2 id="heading">Aktuelle Kaufgruppen</h2>
-<p class="notice">Öffentliche Testversion. Wunschpreise sind keine Händlerangebote. Bitte keine persönlichen Daten eingeben. Die gemeinsame Beitrittsfunktion folgt noch.</p>
+<p class="notice">Öffentliche Testversion. Keine verbindlichen Bestellungen oder Händlerangebote. Bitte keine persönlichen Daten eingeben. Teilnehmerzahlen sind noch nicht verifiziert.</p>
 <p id="status" role="status">Kaufgruppen werden geladen...</p>
 <div class="products" id="products"></div>
 <button class="secondary" onclick="loadGroups()">Aktualisieren</button>
@@ -61,15 +61,30 @@ footer{text-align:center;padding:30px;color:#64748b;font-size:12px}
 <p id="formStatus" role="status"></p>
 </section>
 </main>
-<footer>CROWDPRICE © 2026 · Version 3.0 · Beta</footer>
+<footer>CROWDPRICE © 2026 · Version 3.1 · Beta</footer>
 <script>
 let groups=[];
 let mine=false;
-let created=[];
+let joined=[];
+let pending=new Set();
+
+function readLocal(key){
 try{
-created=JSON.parse(localStorage.getItem("cpOnlineCreated")||"[]");
-if(!Array.isArray(created))created=[];
-}catch(e){created=[];}
+const data=JSON.parse(localStorage.getItem(key)||"[]");
+return Array.isArray(data)?data.map(Number):[];
+}catch(e){return [];}
+}
+
+joined=[...new Set([
+...readLocal("cpOnlineCreated"),
+...readLocal("cpOnlineJoined")
+])];
+
+function saveJoined(){
+try{
+localStorage.setItem("cpOnlineJoined",JSON.stringify(joined));
+}catch(e){}
+}
 
 function safe(s){
 return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -77,13 +92,20 @@ return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"
 
 function render(){
 const q=document.getElementById("search").value.toLowerCase();
-const items=groups.filter(p=>String(p.product).toLowerCase().includes(q)&&(!mine||created.includes(Number(p.id))));
+const items=groups.filter(p=>String(p.product).toLowerCase().includes(q)&&(!mine||joined.includes(Number(p.id))));
+
 document.getElementById("products").innerHTML=items.map(p=>{
 const id=Number(p.id);
 const count=Number(p.participants)||0;
 const goal=Number(p.target)||100;
 const percent=Math.max(0,Math.min(100,count/goal*100));
-return '<article class="product"><div class="picture">🛍️</div><h3>'+safe(p.product)+'</h3><small>Wunschpreis</small><div class="price">'+Number(p.price).toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2})+' €</div><div class="progress"><div class="bar" style="width:'+percent+'%"></div></div><small>'+count+' / '+goal+' Teilnehmer</small><button disabled>Beitreten · bald</button><button class="secondary" onclick="share('+id+')">Teilen ↗</button></article>';
+const active=joined.includes(id);
+const full=count>=goal;
+const busy=pending.has(id);
+const disabled=active||full||busy;
+const label=active?"Du bist dabei ✓":full?"Ziel erreicht":busy?"Bitte warten...":"Jetzt mitmachen";
+
+return '<article class="product"><div class="picture">🛍️</div><h3>'+safe(p.product)+'</h3><small>Wunschpreis</small><div class="price">'+Number(p.price).toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2})+' €</div><div class="progress"><div class="bar" style="width:'+percent+'%"></div></div><small>'+count+' / '+goal+' Teilnehmer</small><button '+(disabled?'disabled':'')+' onclick="joinGroup('+id+')">'+label+'</button><button class="secondary" onclick="share('+id+')">Teilen ↗</button></article>';
 }).join("")||"<p>Keine Kaufgruppen gefunden.</p>";
 }
 
@@ -99,13 +121,40 @@ groups=data;
 status.textContent="Online-Datenbank verbunden";
 render();
 }catch(e){
-status.textContent="Kaufgruppen konnten nicht geladen werden. Bitte erneut versuchen.";
+status.textContent="Kaufgruppen konnten nicht geladen werden.";
+}
+}
+
+async function joinGroup(id){
+if(joined.includes(id)||pending.has(id))return;
+pending.add(id);
+render();
+try{
+const response=await fetch("/api/groups",{
+method:"PATCH",
+headers:{"Content-Type":"application/json"},
+body:JSON.stringify({id})
+});
+const result=await response.json();
+if(!response.ok||!result.success){
+throw new Error(result.error||"Beitritt fehlgeschlagen");
+}
+joined.push(id);
+saveJoined();
+await loadGroups();
+alert("Du bist jetzt dabei!");
+}catch(e){
+await loadGroups();
+alert("Beitritt konnte nicht bestätigt werden. "+e.message);
+}finally{
+pending.delete(id);
+render();
 }
 }
 
 function filter(value){
 mine=value;
-document.getElementById("heading").textContent=mine?"Meine erstellten Kaufgruppen":"Aktuelle Kaufgruppen";
+document.getElementById("heading").textContent=mine?"Meine Kaufgruppen":"Aktuelle Kaufgruppen";
 render();
 }
 
@@ -140,10 +189,8 @@ body:JSON.stringify({product,price,target:50})
 });
 const result=await response.json();
 if(!response.ok||!result.success)throw new Error();
-created.push(Number(result.id));
-try{
-localStorage.setItem("cpOnlineCreated",JSON.stringify(created));
-}catch(e){}
+joined.push(Number(result.id));
+saveJoined();
 e.target.reset();
 document.getElementById("search").value="";
 filter(false);
@@ -151,7 +198,7 @@ await loadGroups();
 status.textContent="Kaufgruppe erfolgreich online gespeichert!";
 window.scrollTo({top:0,behavior:"smooth"});
 }catch(e){
-status.textContent="Speicherung konnte nicht bestätigt werden. Bitte zuerst die Kaufgruppen aktualisieren.";
+status.textContent="Speicherung konnte nicht bestätigt werden. Bitte zuerst aktualisieren.";
 }finally{
 button.disabled=false;
 }
