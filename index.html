@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="de">
 <head>
@@ -30,27 +31,46 @@ small{color:#64748b}
 .wish{background:white;border-radius:20px;padding:20px;margin-top:24px}
 footer{text-align:center;padding:30px;color:#64748b;font-size:12px}
 #status{font-size:14px;line-height:1.5}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
 <header>CROWD<span>PRICE</span></header>
 <main>
-<section class="hero">
+
+<section class="wish">
+<h2>Mein CROWDPRICE-Konto</h2>
+<p id="authStatus" role="status">Anmeldung wird geprüft...</p>
+<div id="authFields" hidden>
+<input id="authEmail" type="email" placeholder="Deine E-Mail-Adresse">
+<input id="authPassword" type="password" placeholder="Dein Passwort">
+<button onclick="cpLogin()">Anmelden</button>
+<button class="secondary" onclick="cpRegister()">Registrieren</button>
+</div>
+<button id="logoutButton" hidden onclick="cpLogout()">Abmelden</button>
+</section>
+
+<section class="hero" style="margin-top:20px">
 <small style="color:#a7e8ba">ZUSAMMEN SIND WIR STÄRKER</small>
 <h1>Gemeinsam kaufen.<br>Weniger bezahlen.</h1>
 <p>Finde Menschen mit demselben Kaufwunsch und bündelt eure Nachfrage.</p>
 <button onclick="document.getElementById('wish').scrollIntoView({behavior:'smooth'})">+ Produkt wünschen</button>
 </section>
+
 <input class="search" id="search" placeholder="Was möchtest du günstiger kaufen?">
+
 <div class="tabs">
 <button onclick="filter(false)">Entdecken</button>
 <button class="secondary" onclick="filter(true)">Meine Kaufgruppen</button>
 </div>
+
 <h2 id="heading">Aktuelle Kaufgruppen</h2>
-<p class="notice">Öffentliche Testversion. Keine verbindlichen Bestellungen oder Händlerangebote. Bitte keine persönlichen Daten eingeben. Teilnehmerzahlen sind noch nicht verifiziert.</p>
+<p class="notice">Öffentliche Testversion. Keine verbindlichen Bestellungen oder Händlerangebote. Bitte keine persönlichen Daten in Produktwünsche eingeben. Ältere Teilnehmerzahlen sind noch nicht verifiziert.</p>
+
 <p id="status" role="status">Kaufgruppen werden geladen...</p>
 <div class="products" id="products"></div>
 <button class="secondary" onclick="loadGroups()">Aktualisieren</button>
+
 <section class="wish" id="wish">
 <h2>Dein Produktwunsch</h2>
 <form id="wishForm">
@@ -60,108 +80,158 @@ footer{text-align:center;padding:30px;color:#64748b;font-size:12px}
 </form>
 <p id="formStatus" role="status"></p>
 </section>
+
 </main>
-<footer>CROWDPRICE © 2026 · Version 3.1 · Beta</footer>
+<footer>CROWDPRICE © 2026 · Version 3.2 · Beta</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
 <script>
+const cpAuth = supabase.createClient(
+"https://gohxzpekrunwgzakyyvp.supabase.co",
+"sb_publishable_qeMkHdkFgn6QxJrzk-di3g_ik6wC14f"
+);
+
 let groups=[];
 let mine=false;
-let joined=[];
 let pending=new Set();
-
-function readLocal(key){
-try{
-const data=JSON.parse(localStorage.getItem(key)||"[]");
-return Array.isArray(data)?data.map(Number):[];
-}catch(e){return [];}
-}
-
-joined=[...new Set([
-...readLocal("cpOnlineCreated"),
-...readLocal("cpOnlineJoined")
-])];
-
-function saveJoined(){
-try{
-localStorage.setItem("cpOnlineJoined",JSON.stringify(joined));
-}catch(e){}
-}
+let currentSession=null;
+let loadVersion=0;
+let accountVersion=0;
 
 function safe(s){
 return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
 
+async function api(method="GET",body){
+const headers={"Content-Type":"application/json"};
+const session=currentSession;
+
+if(session){
+headers.Authorization="Bearer "+session.access_token;
+}else if(method!=="GET"){
+throw new Error("Bitte zuerst anmelden.");
+}
+
+const options={method,headers,cache:"no-store"};
+
+if(body!==undefined){
+options.body=JSON.stringify(body);
+}
+
+const response=await fetch("/api/groups",options);
+const data=await response.json();
+
+if(!response.ok){
+throw new Error(data.error||"Serverfehler");
+}
+
+return data;
+}
+
 function render(){
 const q=document.getElementById("search").value.toLowerCase();
-const items=groups.filter(p=>String(p.product).toLowerCase().includes(q)&&(!mine||joined.includes(Number(p.id))));
+
+const items=groups.filter(p=>
+String(p.product).toLowerCase().includes(q)&&
+(!mine||(currentSession&&Number(p.joined)===1))
+);
 
 document.getElementById("products").innerHTML=items.map(p=>{
 const id=Number(p.id);
 const count=Number(p.participants)||0;
-const goal=Number(p.target)||100;
+const goal=Number(p.target)||50;
 const percent=Math.max(0,Math.min(100,count/goal*100));
-const active=joined.includes(id);
+const active=!!currentSession&&Number(p.joined)===1;
 const full=count>=goal;
 const busy=pending.has(id);
 const disabled=active||full||busy;
-const label=active?"Du bist dabei ✓":full?"Ziel erreicht":busy?"Bitte warten...":"Jetzt mitmachen";
+
+const label=active?"Du bist dabei ✓":
+full?"Ziel erreicht":
+busy?"Bitte warten...":
+"Jetzt mitmachen";
 
 return '<article class="product"><div class="picture">🛍️</div><h3>'+safe(p.product)+'</h3><small>Wunschpreis</small><div class="price">'+Number(p.price).toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2})+' €</div><div class="progress"><div class="bar" style="width:'+percent+'%"></div></div><small>'+count+' / '+goal+' Teilnehmer</small><button '+(disabled?'disabled':'')+' onclick="joinGroup('+id+')">'+label+'</button><button class="secondary" onclick="share('+id+')">Teilen ↗</button></article>';
 }).join("")||"<p>Keine Kaufgruppen gefunden.</p>";
 }
 
 async function loadGroups(){
+const version=++loadVersion;
 const status=document.getElementById("status");
+
 status.textContent="Kaufgruppen werden geladen...";
+
 try{
-const response=await fetch("/api/groups",{cache:"no-store"});
-if(!response.ok)throw new Error();
-const data=await response.json();
+const data=await api();
+
+if(version!==loadVersion)return;
 if(!Array.isArray(data))throw new Error();
+
 groups=data;
 status.textContent="Online-Datenbank verbunden";
 render();
+
 }catch(e){
+if(version!==loadVersion)return;
 status.textContent="Kaufgruppen konnten nicht geladen werden.";
 }
 }
 
 async function joinGroup(id){
-if(joined.includes(id)||pending.has(id))return;
+if(!currentSession){
+alert("Bitte melde dich zuerst an.");
+window.scrollTo({top:0,behavior:"smooth"});
+return;
+}
+
+const group=groups.find(p=>Number(p.id)===id);
+
+if(!group||Number(group.joined)===1||pending.has(id))return;
+
+const version=accountVersion;
 pending.add(id);
 render();
+
 try{
-const response=await fetch("/api/groups",{
-method:"PATCH",
-headers:{"Content-Type":"application/json"},
-body:JSON.stringify({id})
-});
-const result=await response.json();
-if(!response.ok||!result.success){
-throw new Error(result.error||"Beitritt fehlgeschlagen");
-}
-joined.push(id);
-saveJoined();
+const result=await api("PATCH",{id});
+
+if(!result.success)throw new Error("Beitritt fehlgeschlagen.");
+
+if(version!==accountVersion)return;
+
 await loadGroups();
+
+if(version===accountVersion){
 alert("Du bist jetzt dabei!");
+}
+
 }catch(e){
+if(version===accountVersion){
 await loadGroups();
-alert("Beitritt konnte nicht bestätigt werden. "+e.message);
+alert(e.message);
+}
 }finally{
+if(version===accountVersion){
 pending.delete(id);
 render();
+}
 }
 }
 
 function filter(value){
 mine=value;
-document.getElementById("heading").textContent=mine?"Meine Kaufgruppen":"Aktuelle Kaufgruppen";
+document.getElementById("heading").textContent=
+mine?"Meine Kaufgruppen":"Aktuelle Kaufgruppen";
 render();
 }
 
 async function share(id){
 const p=groups.find(x=>Number(x.id)===id);
 if(!p)return;
+
 const text="Gemeinsam günstiger kaufen: "+p.product+" auf CROWDPRICE!";
+
 try{
 if(navigator.share){
 await navigator.share({title:"CROWDPRICE",text,url:location.origin});
@@ -174,136 +244,112 @@ alert("Link kopiert!");
 
 document.getElementById("wishForm").addEventListener("submit",async e=>{
 e.preventDefault();
+
+if(!currentSession){
+alert("Bitte zuerst anmelden.");
+window.scrollTo({top:0,behavior:"smooth"});
+return;
+}
+
 const product=document.getElementById("name").value.trim();
 const price=Number(document.getElementById("price").value);
+
 if(!product||!Number.isFinite(price)||price<1)return;
+
 const button=document.getElementById("submitButton");
 const status=document.getElementById("formStatus");
+const version=accountVersion;
+
 button.disabled=true;
 status.textContent="Wird online gespeichert...";
+
 try{
-const response=await fetch("/api/groups",{
-method:"POST",
-headers:{"Content-Type":"application/json"},
-body:JSON.stringify({product,price,target:50})
-});
-const result=await response.json();
-if(!response.ok||!result.success)throw new Error();
-joined.push(Number(result.id));
-saveJoined();
+const result=await api("POST",{product,price,target:50});
+
+if(!result.success)throw new Error("Speicherung fehlgeschlagen.");
+
+if(version!==accountVersion)return;
+
 e.target.reset();
 document.getElementById("search").value="";
 filter(false);
 await loadGroups();
+
+if(version===accountVersion){
 status.textContent="Kaufgruppe erfolgreich online gespeichert!";
 window.scrollTo({top:0,behavior:"smooth"});
+}
+
 }catch(e){
-status.textContent="Speicherung konnte nicht bestätigt werden. Bitte zuerst aktualisieren.";
+if(version===accountVersion){
+status.textContent=e.message;
+}
 }finally{
 button.disabled=false;
 }
 });
 
-document.getElementById("search").addEventListener("input",render);
-loadGroups();
-</script>
-  
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-
-<script>
-const cpAuth = supabase.createClient(
-  "https://gohxzpekrunwgzakyyvp.supabase.co",
-  "sb_publishable_qeMkHdkFgn6QxJrzk-di3g_ik6wC14f"
-);
-
-const account = document.createElement("section");
-account.className = "wish";
-account.innerHTML = `
-<h2>Mein CROWDPRICE-Konto</h2>
-<p id="authStatus" role="status"></p>
-<div id="authFields">
-<input id="authEmail" type="email" placeholder="Deine E-Mail-Adresse">
-<input id="authPassword" type="password" placeholder="Dein Passwort">
-<button onclick="cpLogin()">Anmelden</button>
-<button class="secondary" onclick="cpRegister()">Registrieren</button>
-</div>
-<button id="logoutButton" hidden onclick="cpLogout()">Abmelden</button>
-`;
-
-document.querySelector("main").prepend(account);
-
 async function cpRegister(){
-  const email = document.getElementById("authEmail").value.trim();
-  const password = document.getElementById("authPassword").value;
-  const {data,error} = await cpAuth.auth.signUp({email,password});
-  document.getElementById("authStatus").textContent =
-    error ? error.message : data.session ? "Registrierung erfolgreich!" : "Bitte bestätige deine E-Mail-Adresse.";
+const email=document.getElementById("authEmail").value.trim();
+const password=document.getElementById("authPassword").value;
+
+const {data,error}=await cpAuth.auth.signUp({email,password});
+
+document.getElementById("authStatus").textContent=
+error?error.message:
+data.session?"Registrierung erfolgreich!":
+"Bitte bestätige deine E-Mail-Adresse.";
 }
 
 async function cpLogin(){
-  const email = document.getElementById("authEmail").value.trim();
-  const password = document.getElementById("authPassword").value;
-  const {error} = await cpAuth.auth.signInWithPassword({email,password});
-  document.getElementById("authStatus").textContent =
-    error ? error.message : "Erfolgreich angemeldet!";
+const email=document.getElementById("authEmail").value.trim();
+const password=document.getElementById("authPassword").value;
+
+const {error}=await cpAuth.auth.signInWithPassword({email,password});
+
+if(error){
+document.getElementById("authStatus").textContent=error.message;
+}
 }
 
 async function cpLogout(){
-  const {error} = await cpAuth.auth.signOut();
-  document.getElementById("authStatus").textContent =
-    error ? error.message : "Abgemeldet.";
+const {error}=await cpAuth.auth.signOut();
+
+if(error){
+document.getElementById("authStatus").textContent=error.message;
+}
 }
 
 cpAuth.auth.onAuthStateChange((event,session)=>{
-  document.getElementById("authFields").hidden = !!session;
-  document.getElementById("logoutButton").hidden = !session;
-  if(session){
-    document.getElementById("authStatus").textContent =
-      "Du bist angemeldet als " + session.user.email;
-    document.getElementById("authPassword").value = "";
-  }
-});
-</script>
-<script>
-async function cpApiHeaders(){
-  const {data,error} = await cpAuth.auth.getSession();
-  if(error || !data.session){
-    throw new Error("Bitte zuerst anmelden.");
-  }
-  return {
-    "Content-Type":"application/json",
-    "Authorization":"Bearer " + data.session.access_token
-  };
+const oldId=currentSession?.user?.id;
+const newId=session?.user?.id;
+
+currentSession=session;
+
+if(oldId!==newId){
+accountVersion++;
+pending.clear();
+groups=[];
+loadVersion++;
+document.getElementById("formStatus").textContent="";
+render();
 }
+
+document.getElementById("authFields").hidden=!!session;
+document.getElementById("logoutButton").hidden=!session;
+
+document.getElementById("authStatus").textContent=
+session?"Du bist angemeldet als "+session.user.email:
+"Bitte anmelden oder registrieren.";
+
+if(session){
+document.getElementById("authPassword").value="";
+}
+
+setTimeout(()=>loadGroups(),0);
+});
+
+document.getElementById("search").addEventListener("input",render);
 </script>
-  
-<script>
-const cpOriginalFetch = window.fetch.bind(window);
-
-window.fetch = async function(url, options = {}) {
-  if (url === "/api/groups") {
-    const {data,error} = await cpAuth.auth.getSession();
-    const session = data?.session;
-
-    const headers = new Headers(options.headers || {});
-    const method = (options.method || "GET").toUpperCase();
-
-    if (session && !error) {
-      headers.set("Authorization", "Bearer " + session.access_token);
-    } else if (method !== "GET") {
-      alert("Bitte melde dich zuerst an.");
-      throw new Error("Anmeldung erforderlich");
-    }
-
-    return cpOriginalFetch(url, {
-      ...options,
-      headers
-    });
-  }
-
-  return cpOriginalFetch(url, options);
-};
-</script>
-
 </body>
 </html>
